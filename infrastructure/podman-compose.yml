@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=employees
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  apiemployee:
+    build:
+      context: ..
+      dockerfile: infrastructure/Containerfile.ApiEmployee
+    container_name: apiemployee
+    # Port exposed for fallback access when gateway is down
+    # Gateway-aware middleware controls access based on gateway availability
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=employees;Username=postgres;Password=postgres
+      # Gateway-aware access control settings
+      - GatewayAccess__Secret=${GATEWAY_SECRET:-secure-gateway-secret-for-production}
+      - GatewayAccess__HealthUrl=http://apigateway:5000/health
+      - GatewayAccess__HealthCheckIntervalMs=5000
+      - GatewayAccess__HealthCheckTimeoutMs=2000
+    ports:
+      - "5001:5001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - microservices-network
+  apigateway:
+    build:
+      context: ..
+      dockerfile: infrastructure/Containerfile.ApiGateway
+    container_name: apigateway
+    ports:
+      - "5050:5000"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      # Gateway secret - must match the one configured in apiemployee
+      - GatewaySecret=${GATEWAY_SECRET:-secure-gateway-secret-for-production}
+    volumes:
+      - ../src/ApiGateway/ocelot.container.json:/app/ocelot.json:ro
+    depends_on:
+      - apiemployee
+    networks:
+      - microservices-network
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  postgres-data:

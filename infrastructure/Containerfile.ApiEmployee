@@ -1,0 +1,21 @@
+# Build stage
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+
+# Copy project file and restore
+COPY src/ApiEmployee/ApiEmployee.csproj ./ApiEmployee/
+RUN dotnet restore ApiEmployee/ApiEmployee.csproj
+
+# Copy source and build
+COPY src/ApiEmployee/ ./ApiEmployee/
+WORKDIR /src/ApiEmployee
+RUN dotnet publish -c Release -o /app/publish
+
+# Runtime stage
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+
+EXPOSE 5001
+ENV ASPNETCORE_URLS=http://+:5001
+ENTRYPOINT ["dotnet", "ApiEmployee.dll"]
